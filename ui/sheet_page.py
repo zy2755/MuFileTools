@@ -214,7 +214,7 @@ class SheetPage(QWidget):
         self.opt_infer = QCheckBox("智能识别数字与日期（前导零、长数字保留为文本）")
         self.opt_infer.setChecked(True)
         self.opt_infer.setToolTip(
-            "00123、13800138000、18 位身份证号这类内容会保持文本，避免丢零和丢精度。"
+            "00123 这类前导零、以及 16 位以上的身份证 / 银行卡号会保持文本，避免丢零和丢精度。"
         )
         csv_lay.addWidget(self.opt_header)
         csv_lay.addWidget(self.opt_infer)
