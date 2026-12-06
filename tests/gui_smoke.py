@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import ui.extract_page as ep  # noqa: E402
 import ui.ico_page as ip  # noqa: E402
+import ui.sheet_page as sp  # noqa: E402
 import ui.shell as mw  # noqa: E402
 import ui.toc_page as tp  # noqa: E402
 from ui.shell import MainWindow  # noqa: E402
@@ -106,7 +107,8 @@ def main() -> int:
     # 先快照真实配置，结束时原样还原（踩过一次：测试把 out_dir 写成了 out_gui）。
     from PySide6.QtCore import QSettings
 
-    namespaces = [("MuFileTools", "PageExtract"), ("MuFileTools", "TocPage")]
+    namespaces = [("MuFileTools", "PageExtract"), ("MuFileTools", "TocPage"),
+                  ("MuFileTools", "SheetPage")]
     snapshots = {}
     for org, app_name in namespaces:
         store = QSettings(org, app_name)
@@ -130,6 +132,7 @@ def _run() -> int:
     ip.QMessageBox = _FakeBox  # type: ignore[assignment]
     mw.QMessageBox = _FakeBox  # type: ignore[assignment]
     tp.QMessageBox = _FakeBox  # type: ignore[assignment]
+    sp.QMessageBox = _FakeBox  # type: ignore[assignment]
 
     app = QApplication(sys.argv)
     app.setStyleSheet(QSS)
@@ -141,8 +144,8 @@ def _run() -> int:
     page = win.extract_page
     expect(win.isVisible(), "窗口已创建")
     expect(win.windowTitle() == "小睦文件转换器", "窗口标题为「小睦文件转换器」", win.windowTitle())
-    expect(win.stack.count() == 3, "壳窗口包含 3 个工具页", f"count={win.stack.count()}")
-    expect(len(win._nav_buttons) == 3, "顶栏有 3 个导航按钮", f"{len(win._nav_buttons)}")
+    expect(win.stack.count() == 4, "壳窗口包含 4 个工具页", f"count={win.stack.count()}")
+    expect(len(win._nav_buttons) == 4, "顶栏有 4 个导航按钮", f"{len(win._nav_buttons)}")
     expect(len(page.order) == 0, "初始队列为空")
 
     print("[2] 加入样例文件")
@@ -336,7 +339,8 @@ def _run() -> int:
     pump(app, 0.2)
     expect(win.stack.currentWidget() is win.toc_page, "切换到 Word 目录页")
     expect(win.btn_toc.isChecked() and not win.btn_extract.isChecked()
-           and not win.btn_ico.isChecked(), "三个导航按钮互斥选中正确")
+           and not win.btn_ico.isChecked() and not win.btn_sheet.isChecked(),
+           "导航按钮互斥选中正确")
     tpage = win.toc_page
     tpage.load_path(str(SAMPLES / "样例方案.docx"))
     pump(app, 0.2)
@@ -480,7 +484,35 @@ def _run() -> int:
     win._switch(0)
     pump(app, 0.2)
 
-    print("[10] 移除与清空")
+    print("[10] 表格转换页签")
+    win._switch(3)
+    pump(app, 0.2)
+    expect(win.stack.currentWidget() is win.sheet_page, "切换到表格转换页")
+    expect(win.btn_sheet.isChecked() and not win.btn_toc.isChecked(), "导航按钮选中态正确")
+    spage = win.sheet_page
+    csv_src = OUT / "表格测试.csv"
+    csv_src.write_bytes("序号,名称,金额,日期,编码\n1,螺丝,1.5,2024-01-02,0012\n".encode("gbk"))
+    spage.add_paths([str(csv_src), str(SAMPLES / "样例数据.xlsx")])
+    pump(app, 0.3)
+    expect(len(spage.paths) == 2, "添加两个表格", f"{len(spage.paths)}")
+    expect(spage.preview.rowCount() > 0, "预览表格已渲染", str(spage.preview.rowCount()))
+    expect("→" in spage.list.item(0).text(), "列表标出了转换方向",
+           spage.list.item(0).text())
+    sheet_out = OUT / "sheet"
+    spage.out_dir.setText(str(sheet_out))
+    spage.start()
+    expect(wait_until(app, lambda: spage._worker is None, 60, "表格转换任务"), "转换任务结束")
+    expect((sheet_out / "表格测试.xlsx").exists(), "CSV 生成了 XLSX")
+    made = sorted(p.name for p in sheet_out.glob("样例数据*.csv"))
+    expect(len(made) == 3, "样例工作簿导出 3 个 CSV", str(made))
+    from openpyxl import load_workbook
+    _ws = load_workbook(sheet_out / "表格测试.xlsx").active
+    expect(_ws["E2"].value == "0012", "前导零保留为文本", repr(_ws["E2"].value))
+    expect(spage.btn_open.isEnabled(), "完成后可打开输出目录")
+    win._switch(0)
+    pump(app, 0.2)
+
+    print("[11] 移除与清空")
     page.file_list.setCurrentRow(0)
     page._remove_current()
     pump(app, 0.3)

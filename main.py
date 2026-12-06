@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """小睦文件转换器 (MuFileTools) 入口。
 
-集成两个工具：页面提取（PDF / Word / Excel）与图片转 ICO。
+集成四个工具：页面提取（PDF / Word / Excel）、图片转 ICO、
+Word 文档生成目录、表格转换（CSV ↔ XLSX）。
 运行： python main.py
 """
 from __future__ import annotations

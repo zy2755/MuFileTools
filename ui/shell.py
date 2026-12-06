@@ -22,12 +22,14 @@ from PySide6.QtWidgets import (
 
 from core.iconizer import IMAGE_EXTS
 from core.models import SUPPORTED_EXTS
+from core.sheetconv import CONVERT_EXTS
 from core.toc import DOCX_EXTS as TOC_EXTS
 from ui import settings
 from ui import theme as theme_mod
 from ui.dnd import FileDropRouter, collect_by_ext
 from ui.extract_page import ExtractPage
 from ui.ico_page import IcoPage
+from ui.sheet_page import SheetPage
 from ui.toc_page import TocPage
 
 APP_NAME = "小睦文件转换器"
@@ -46,6 +48,7 @@ class MainWindow(QMainWindow):
         self.extract_page = ExtractPage()
         self.ico_page = IcoPage()
         self.toc_page = TocPage()
+        self.sheet_page = SheetPage()
 
         self._build_ui()
         self._build_menu()
@@ -80,7 +83,7 @@ class MainWindow(QMainWindow):
         brand = QLabel(APP_NAME)
         brand.setObjectName("Brand")
         bl.addWidget(brand)
-        brand_sub = QLabel("多格式文档提取 · 图片转 ICO · Word 目录")
+        brand_sub = QLabel("多格式文档提取 · 图片转 ICO · Word 目录 · 表格转换")
         brand_sub.setObjectName("Muted")
         bl.addWidget(brand_sub)
         bl.addStretch(1)
@@ -88,13 +91,15 @@ class MainWindow(QMainWindow):
         self.btn_extract = self._nav_button("页面提取")
         self.btn_ico = self._nav_button("图片转 ICO")
         self.btn_toc = self._nav_button("Word 目录")
-        self._nav_buttons = [self.btn_extract, self.btn_ico, self.btn_toc]
+        self.btn_sheet = self._nav_button("表格转换")
+        self._nav_buttons = [self.btn_extract, self.btn_ico, self.btn_toc, self.btn_sheet]
         for btn in self._nav_buttons:
             btn.setCheckable(True)
         self.btn_extract.setChecked(True)
         self.btn_extract.clicked.connect(lambda: self._switch(0))
         self.btn_ico.clicked.connect(lambda: self._switch(1))
         self.btn_toc.clicked.connect(lambda: self._switch(2))
+        self.btn_sheet.clicked.connect(lambda: self._switch(3))
         for btn in self._nav_buttons:
             bl.addWidget(btn)
 
@@ -112,6 +117,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.extract_page)
         self.stack.addWidget(self.ico_page)
         self.stack.addWidget(self.toc_page)
+        self.stack.addWidget(self.sheet_page)
         outer.addWidget(self.stack, 1)
 
     def _nav_button(self, text: str) -> QPushButton:
@@ -213,11 +219,29 @@ class MainWindow(QMainWindow):
     def _on_toc_page(self) -> bool:
         return self.stack.currentWidget() is self.toc_page
 
+    def _on_sheet_page(self) -> bool:
+        return self.stack.currentWidget() is self.sheet_page
+
     def _drop_hint(self, raw_paths: list[str]) -> tuple[str, str]:
         """悬停提示：松手之前就告诉用户会发生什么。"""
         docs = collect_by_ext(raw_paths, SUPPORTED_EXTS)
         imgs = collect_by_ext(raw_paths, IMAGE_EXTS)
         tocable = collect_by_ext(raw_paths, TOC_EXTS)
+        sheets = collect_by_ext(raw_paths, CONVERT_EXTS)
+
+        if self._on_sheet_page():
+            if sheets:
+                names = {Path(p).suffix.lower() for p in sheets}
+                if names <= {".csv", ".tsv"}:
+                    sub = "CSV / TSV → XLSX，首行自动做成表头"
+                elif names <= {".xlsx", ".xlsm"}:
+                    sub = "XLSX → CSV，多张工作表会各出一个文件"
+                else:
+                    sub = "混着拖也行：CSV 转 Excel，Excel 转 CSV，各按各的来"
+                return f"松手即可添加 {len(sheets)} 个表格", sub
+            if docs or imgs:
+                return "这些文件不是表格", "表格转换只认 CSV / TSV / XLSX / XLSM"
+            return "这些文件不支持", "表格转换只认 CSV / TSV / XLSX / XLSM"
 
         if self._on_toc_page():
             if tocable:
@@ -234,6 +258,8 @@ class MainWindow(QMainWindow):
                 if imgs:
                     sub = f"其中 {len(imgs)} 张图片会被忽略（图片请用「图片转 ICO」）"
                 return f"松手即可添加 {len(docs)} 个文件", sub
+            if sheets:
+                return "松手用「表格转换」打开这些 CSV", "页面提取不处理 CSV，会自动切到表格转换"
             if imgs:
                 return "松手就用「图片转 ICO」打开这张图", "图片不能做页面提取，会自动切到图标工具"
             return "这些文件不支持", "页面提取只认 PDF / Word / PPT / Excel"
@@ -250,6 +276,19 @@ class MainWindow(QMainWindow):
         docs = collect_by_ext(raw_paths, SUPPORTED_EXTS)
         imgs = collect_by_ext(raw_paths, IMAGE_EXTS)
         tocable = collect_by_ext(raw_paths, TOC_EXTS)
+        sheets = collect_by_ext(raw_paths, CONVERT_EXTS)
+
+        if self._on_sheet_page():
+            if sheets:
+                self.sheet_page.add_paths(sheets)
+                extra = len(raw_paths) - len(sheets)
+                if extra > 0:
+                    self.sheet_page.notify(
+                        f"已添加 {len(sheets)} 个表格，另外 {extra} 项不是表格已忽略"
+                    )
+                return
+            self.sheet_page.notify("这里只认表格：CSV / TSV / XLSX / XLSM")
+            return
 
         if self._on_toc_page():
             if tocable:
@@ -266,6 +305,11 @@ class MainWindow(QMainWindow):
                         f"有 {len(imgs)} 张图片被跳过：页面提取只认 PDF / Word / PPT / Excel，"
                         "图片请切到「图片转 ICO」"
                     )
+                return
+            if sheets:
+                self._switch(3)
+                self.sheet_page.add_paths(sheets)
+                self.sheet_page.notify(f"CSV 不走页面提取，已切到「表格转换」并添加 {len(sheets)} 个文件")
                 return
             if imgs:
                 self._switch(1)
@@ -291,6 +335,11 @@ class MainWindow(QMainWindow):
             self._switch(0)
             self.extract_page.notify(f"拖进来的是文档，已切到「页面提取」并添加 {len(docs)} 个文件")
             return
+        if sheets:
+            self._switch(3)
+            self.sheet_page.add_paths(sheets)
+            self.sheet_page.notify(f"拖进来的是表格，已切到「表格转换」并添加 {len(sheets)} 个文件")
+            return
         self.ico_page.notify("拖进来的文件不是图片：支持 JPG / PNG / BMP / GIF / WebP / TIFF")
 
     def _about(self) -> None:
@@ -300,9 +349,11 @@ class MainWindow(QMainWindow):
             "· 页面提取：PDF / Word / PPT 按页提取，Excel 按工作表提取，\n"
             "  可存为 PNG / JPG / PDF / Word / Excel / PowerPoint。\n"
             "· 图片转 ICO：圆角实时预览，一键导出七档尺寸的 .ico 图标。\n"
-            "· Word 目录：为 .docx 一键插入原生目录（1–4 级标题），原文件不动。\n\n"
+            "· Word 目录：为 .docx 一键插入原生目录（1–4 级标题），原文件不动。\n"
+            "· 表格转换：CSV / TSV 与 XLSX 双向互转，自动识别编码与分隔符。\n\n"
             "渲染引擎：PyMuPDF + Microsoft Office（未安装时降级 LibreOffice / openpyxl）\n"
-            "图标引擎：Pillow（逐档缩放 + 抗锯齿圆角）",
+            "图标引擎：Pillow（逐档缩放 + 抗锯齿圆角）\n"
+            "表格引擎：openpyxl（纯 Python，不需要装 Excel）",
         )
 
     def closeEvent(self, event):  # noqa: N802
@@ -311,6 +362,7 @@ class MainWindow(QMainWindow):
             router.detach()
         self.extract_page.shutdown()
         self.toc_page.shutdown()
+        self.sheet_page.shutdown()
         super().closeEvent(event)
 
 
