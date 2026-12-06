@@ -498,6 +498,8 @@ def _run() -> int:
     expect(spage.preview.rowCount() > 0, "预览表格已渲染", str(spage.preview.rowCount()))
     expect("→" in spage.list.item(0).text(), "列表标出了转换方向",
            spage.list.item(0).text())
+    expect("这批混着" in spage.dir_hint.text(), "混着拖进来时方向提示点出当前文件",
+           spage.dir_hint.text())
     sheet_out = OUT / "sheet"
     spage.out_dir.setText(str(sheet_out))
     spage.start()
@@ -509,6 +511,16 @@ def _run() -> int:
     _ws = load_workbook(sheet_out / "表格测试.xlsx").active
     expect(_ws["E2"].value == "0012", "前导零保留为文本", repr(_ws["E2"].value))
     expect(spage.btn_open.isEnabled(), "完成后可打开输出目录")
+    # 回归：方向提示曾经写死成「CSV → XLSX」，选着 Excel 也照样显示
+    spage.clear()
+    spage.add_paths([str(SAMPLES / "样例数据.xlsx")])
+    pump(app, 0.2)
+    expect("XLSX → CSV" in spage.dir_hint.text(), "只放 Excel 时方向提示跟着变",
+           spage.dir_hint.text())
+    expect(not spage.csv_block.isEnabled() and spage.xlsx_block.isEnabled(),
+           "只转 Excel 时 CSV 那一组整组置灰")
+    expect(spage.overwrite_box.isEnabled(), "重名策略是共用的，不该被置灰")
+    spage.clear()
     win._switch(0)
     pump(app, 0.2)
 

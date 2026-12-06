@@ -180,7 +180,18 @@ class SheetPage(QWidget):
         rsec.setObjectName("Section")
         rv.addWidget(rsec)
 
-        rv.addWidget(self._group_label("CSV → XLSX"))
+        # 方向提示：跟着当前选中的文件走。以前这里是一行写死的标题，
+        # 选着 Excel 也照样显示「CSV → XLSX」，看着像转换方向选错了。
+        self.dir_hint = QLabel()
+        self.dir_hint.setObjectName("Hint")
+        self.dir_hint.setWordWrap(True)
+        self.dir_hint.setStyleSheet(
+            "font-weight: 600; padding: 4px 8px; border-radius: 6px;"
+            "background: rgba(120, 150, 220, 0.12);"
+        )
+        rv.addWidget(self.dir_hint)
+
+        self.csv_block, csv_lay = self._option_block("CSV → XLSX（读 CSV，写 Excel）")
         grid1 = QGridLayout()
         grid1.setHorizontalSpacing(8)
         grid1.setVerticalSpacing(6)
@@ -197,7 +208,7 @@ class SheetPage(QWidget):
                            ("\t", "制表符 Tab"), ("|", "竖线 |")):
             self.delim_read.addItem(label, key)
         grid1.addWidget(self.delim_read, 1, 1)
-        rv.addLayout(grid1)
+        csv_lay.addLayout(grid1)
         self.opt_header = QCheckBox("首行作为表头（加粗 + 筛选 + 冻结首行）")
         self.opt_header.setChecked(True)
         self.opt_infer = QCheckBox("智能识别数字与日期（前导零、长数字保留为文本）")
@@ -205,10 +216,11 @@ class SheetPage(QWidget):
         self.opt_infer.setToolTip(
             "00123、13800138000、18 位身份证号这类内容会保持文本，避免丢零和丢精度。"
         )
-        rv.addWidget(self.opt_header)
-        rv.addWidget(self.opt_infer)
+        csv_lay.addWidget(self.opt_header)
+        csv_lay.addWidget(self.opt_infer)
+        rv.addWidget(self.csv_block)
 
-        rv.addWidget(self._group_label("XLSX → CSV"))
+        self.xlsx_block, xlsx_lay = self._option_block("XLSX → CSV（读 Excel，写 CSV）")
         grid2 = QGridLayout()
         grid2.setHorizontalSpacing(8)
         grid2.setVerticalSpacing(6)
@@ -229,13 +241,23 @@ class SheetPage(QWidget):
         self.sheet_scope.addItem("每张表各出一个 CSV", True)
         self.sheet_scope.addItem("只导第一张表", False)
         grid2.addWidget(self.sheet_scope, 2, 1)
-        grid2.addWidget(QLabel("重名时"), 3, 0)
+        xlsx_lay.addLayout(grid2)
+        rv.addWidget(self.xlsx_block)
+
+        # 重名策略两个方向都用得上（CSV→XLSX 也会自动加序号），所以放共用区，
+        # 不能跟着某一组一起置灰。
+        rv.addSpacing(4)
+        grid3 = QGridLayout()
+        grid3.setHorizontalSpacing(8)
+        grid3.setVerticalSpacing(6)
+        grid3.addWidget(self._group_label("输出"), 0, 0, 1, 2)
+        grid3.addWidget(QLabel("重名时"), 1, 0)
         self.overwrite_box = QComboBox()
         self.overwrite_box.addItem("自动加序号（推荐）", "rename")
         self.overwrite_box.addItem("直接覆盖", "overwrite")
         self.overwrite_box.addItem("跳过不转", "skip")
-        grid2.addWidget(self.overwrite_box, 3, 1)
-        rv.addLayout(grid2)
+        grid3.addWidget(self.overwrite_box, 1, 1)
+        rv.addLayout(grid3)
 
         psec = QLabel("预览")
         psec.setObjectName("Section")
@@ -290,6 +312,63 @@ class SheetPage(QWidget):
         label.setObjectName("Hint")
         label.setStyleSheet("font-weight: 600; margin-top: 2px;")
         return label
+
+    def _option_block(self, title: str) -> tuple[QWidget, QVBoxLayout]:
+        """把一组选项（标题 + 控件）装进一个容器，好整组置灰。"""
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        lay.addWidget(self._group_label(title))
+        return box, lay
+
+    # ------------------------------------------------------------------ 方向
+    def _refresh_direction(self) -> None:
+        """「当前方向」必须跟着文件走。
+
+        列表里可以混着 CSV 和 Excel，所以分三种情况：
+        · 空列表      —— 不说死，只提示按后缀判断
+        · 方向一致    —— 明确写出方向，并把另一组用不上的选项置灰
+        · 混着来      —— 说明各转各的，两组选项都留着（批量里两种都要用）
+        """
+        if not hasattr(self, "dir_hint"):      # 构造期还没建好控件
+            return
+        kinds = [_direction_of(p) for p in self.paths]
+        n_csv = kinds.count("csv2xlsx")
+        n_xlsx = kinds.count("xlsx2csv")
+        total = len(kinds)
+
+        if not total:
+            self.dir_hint.setText("方向：按文件后缀自动判断（.csv/.tsv → 表格，.xlsx → CSV）")
+            self.csv_block.setEnabled(True)
+            self.xlsx_block.setEnabled(True)
+            return
+
+        if n_csv and n_xlsx:
+            dirs = {"csv2xlsx": "CSV → XLSX", "xlsx2csv": "XLSX → CSV"}
+            row = self.list.currentRow()
+            cur = kinds[row] if 0 <= row < total else ""
+            if cur:
+                self.dir_hint.setText(
+                    f"当前「{Path(self.paths[row]).name}」：{dirs[cur]} · "
+                    f"这批混着 {n_csv} 个 CSV → XLSX、{n_xlsx} 个 XLSX → CSV"
+                )
+            else:
+                self.dir_hint.setText(
+                    f"方向：混合 · CSV → XLSX {n_csv} 个 · XLSX → CSV {n_xlsx} 个（各按后缀处理）"
+                )
+            self.csv_block.setEnabled(True)
+            self.xlsx_block.setEnabled(True)
+            return
+
+        if n_csv:
+            self.dir_hint.setText(f"当前方向：CSV → XLSX · 共 {n_csv} 个文件")
+            self.csv_block.setEnabled(True)
+            self.xlsx_block.setEnabled(False)
+        else:
+            self.dir_hint.setText(f"当前方向：XLSX → CSV · 共 {n_xlsx} 个文件")
+            self.csv_block.setEnabled(False)
+            self.xlsx_block.setEnabled(True)
 
     # ------------------------------------------------------------------ 设置
     def _restore_settings(self) -> None:
@@ -378,9 +457,11 @@ class SheetPage(QWidget):
             self.list.clearSelection()
         elif self.list.currentRow() < 0:
             self.list.setCurrentRow(0)
+        self._refresh_direction()
 
     # ------------------------------------------------------------------ 预览
     def _refresh_preview(self, *_args) -> None:
+        self._refresh_direction()
         row = self.list.currentRow()
         if row < 0 or row >= len(self.paths):
             self.preview.clear()
